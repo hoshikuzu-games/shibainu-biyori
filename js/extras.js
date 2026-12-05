@@ -92,6 +92,7 @@ const digGame = () => ({
       const s = this.spots[this.pick], dx = s.x - dog.x, dz = s.z - dog.z, d = Math.hypot(dx,dz) || 1;
       if (!this.t && d > 0.62) walkTo(s.x - dx/d*0.55, s.z - dz/d*0.55, 1.8, dt);
       else {
+        if (!this.t) Sound.play('dig');
         this.t += dt; turn(Math.atan2(dx,dz), dt*12);
         Object.assign(g, { y: 0.53, pitch: 0.34, hp: 0.75, fl: -0.7 + Math.sin(this.t*22)*0.5, fr: -0.7 - Math.sin(this.t*22)*0.5 });
         if (this.t > 1.2) {
@@ -118,6 +119,7 @@ const digGame = () => ({
 });
 
 const walk = () => ({
+  panting: true,
   cam: { yaw: 0, pitch: 0.24, dist: 5.6, target: [0,0.6,-0.5] },
   init() { this.t = 0; this.next = 4; this.found = 0; this.coins = 10; this.a = 0; this.pause = 0; this.seen = new Set(); say('おさんぽに出発！'); bark(2,1.1); },
   update(dt, g) {
@@ -154,6 +156,10 @@ function showPhoto(url) { $('#photo img').src = url; $('#photo').hidden = false;
 const TABS = [['shop','🛒','お店'],['dress','👒','きせかえ'],['out','🗺️','おでかけ'],['record','📖','きろく'],['set','⚙️','せってい']];
 let tab = null;
 const row = (icon, title, sub, btn, data, off) => `<div class="item"><b>${icon}</b><div><strong>${title}</strong><small>${sub}</small></div>${btn ? `<button data-do="${data}" ${off ? 'class="off"' : ''}>${btn}</button>` : ''}</div>`;
+const CREDITS = `<h3>音のクレジット</h3>
+<p>"Puppy Barking" / "Dog Panting Fast" by Daniel Simon (<a href="https://soundbible.com/" target="_blank" rel="noopener">SoundBible.com</a>), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>
+<p>"Leaves in the wind" by Gravity Sound, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
+<p><small>上記は切り出し・音量調整・ループ加工をしています。ほかの音を含む一覧は <a href="sounds/CREDITS.md" target="_blank">sounds/CREDITS.md</a></small></p>`;
 const PAGES = {
   shop: () => '<h3>ごはん</h3>' + Object.entries(FOODS).map(([k,f]) => row(f.icon, f.name, `おなか+${f.food} きげん+${f.mood}${k === 'kibble' ? '' : `　持っている数 ${S.inv[k] || 0}`}`, f.price ? `🪙${f.price}` : '', 'food:'+k, S.coins < f.price)).join('')
     + '<h3>ボール</h3>' + Object.entries(BALLS).map(([k,b]) => { const own = !b.price || S.owned[k]; return row('⚽', b.name, own ? '持っている' : '', S.ball === k ? '使用中' : own ? '使う' : `🪙${b.price}`, 'ball:'+k, !own && S.coins < b.price); }).join(''),
@@ -166,11 +172,11 @@ const PAGES = {
     + '<h3>アルバム</h3><div class="album">' + (S.album.map((u,i) => `<img src="${u}" data-do="album:${i}" alt="写真">`).join('') || '<small>まだ写真がありません</small>') + '</div>'
     + `<h3>実績 ${Object.keys(S.done).length}/${ACHIEVEMENTS.length}</h3>` + ACHIEVEMENTS.map(a => row(S.done[a.id] ? a.icon : '🔒', a.title, `${STAT_NAMES[a.key]} ${Math.min(a.goal, S.count[a.key] || 0)}/${a.goal}　🪙${a.reward}`)).join('')
     + '<h3>日記</h3>' + (S.diary.map(([day,t]) => `<p><small>${day}</small> ${t.replace(/[<>&]/g,'')}</p>`).join('') || '<small>これから書かれます</small>'); },
-  set: () => row('🎵','BGM','オルゴール風の曲', S.bgm ? 'ON' : 'OFF','opt:bgm') + row('🔊','音','鳴き声と効果音', S.mute ? 'OFF' : 'ON','opt:mute')
+  set: () => row('🎵','BGM','昼と夜で曲が変わります', S.bgm ? 'ON' : 'OFF','opt:bgm') + row('🐦','環境音','鳥、波、風、虫の声', S.amb ? 'ON' : 'OFF','opt:amb') + row('🔊','音全体','すべての音', S.mute ? 'OFF' : 'ON','opt:mute')
     + row('🕒','時間帯','「自動」は実際の時刻に合わせます', { auto: '自動', morning: '朝', day: '昼', evening: '夕方', night: '夜' }[S.clock],'opt:clock')
     + row('✨','画質','重いときは「軽量」', { auto: '自動', high: '高画質', low: '軽量' }[S.quality],'opt:quality')
     + row('✏️','なまえ', '', '変える','opt:name')
-    + '<h3>データの引っ越し</h3><textarea id="code" rows="3" placeholder="引っ越しコード"></textarea><div class="row">' + '<button data-do="opt:export">コードを出す</button><button data-do="opt:import">コードを読み込む</button></div><h3></h3><button data-do="opt:reset" class="danger">最初からやり直す</button>',
+    + '<h3>データの引っ越し</h3><textarea id="code" rows="3" placeholder="引っ越しコード"></textarea><div class="row">' + '<button data-do="opt:export">コードを出す</button><button data-do="opt:import">コードを読み込む</button></div><h3></h3><button data-do="opt:reset" class="danger">最初からやり直す</button>' + CREDITS,
 };
 function openMenu(t) { if (mode) return; tab = t; $('#sheet').hidden = false; renderMenu(); $('#page').scrollTop = 0; }
 function closeMenu() { tab = null; $('#sheet').hidden = true; }
@@ -189,14 +195,16 @@ const DO = {
   album(i) { showPhoto(S.album[i]); },
   opt(k) {
     const cycle = (key, list) => S[key] = list[(list.indexOf(S[key])+1) % list.length];
-    if (k === 'bgm') { S.bgm = !S.bgm; Sound.bgm(); }
-    if (k === 'mute') { S.mute = !S.mute; Sound.bgm(); }
+    if (k === 'bgm') S.bgm = !S.bgm;
+    if (k === 'amb') S.amb = !S.amb;
+    if (k === 'mute') S.mute = !S.mute;
+    if (['bgm','amb','mute'].includes(k)) syncSound();
     if (k === 'clock') cycle('clock', ['auto','morning','day','evening','night']);
     if (k === 'quality') { cycle('quality', ['auto','high','low']); applyQuality(); }
     if (k === 'name') { closeMenu(); $('#dlg').hidden = false; $('#input').value = S.name; }
     if (k === 'export') { const { album, ...rest } = S; $('#code').value = btoa(unescape(encodeURIComponent(JSON.stringify(rest)))); $('#code').select(); return false; }
     if (k === 'import') { try { const d = JSON.parse(decodeURIComponent(escape(atob($('#code').value.trim())))); if (typeof d.xp !== 'number') throw 0; const album = S.album; S = restore(d); S.album = album; save(); loadDog(); toast('読み込みました'); } catch (e) { toast('コードが正しくありません'); return false; } }
-    if (k === 'reset') { const b = $('.danger'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'もう一度押すと全部消えます'; return false; } S = fresh(); save(); applyQuality(); loadDog(); Sound.bgm(); closeMenu(); }
+    if (k === 'reset') { const b = $('.danger'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'もう一度押すと全部消えます'; return false; } S = fresh(); save(); applyQuality(); loadDog(); syncSound(); closeMenu(); }
   },
 };
 function bindMenu() {

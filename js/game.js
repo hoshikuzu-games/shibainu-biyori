@@ -2,8 +2,8 @@
 const $ = s => document.querySelector(s);
 const SAVE = 'shiba-sodate-v1';
 const fresh = () => ({ name: 'こむぎ', food: 70, mood: 70, energy: 80, clean: 90, xp: 0, born: Date.now(), last: Date.now(), asleep: false, mute: false,
-  coins: 100, coat: 'red', inv: { chicken: 2 }, owned: {}, wear: { collar: 'c_red', hat: null, face: null, neck: null }, ball: 'blue', place: 'garden',
-  count: {}, done: {}, daily: null, diary: [], bond: 0, best: { catch: 0 }, album: [], bgm: false, clock: 'auto', quality: 'auto' });
+  amb: true, coins: 100, coat: 'red', inv: { chicken: 2 }, owned: {}, wear: { collar: 'c_red', hat: null, face: null, neck: null }, ball: 'blue', place: 'garden',
+  count: {}, done: {}, daily: null, diary: [], bond: 0, best: { catch: 0 }, album: [], bgm: true, clock: 'auto', quality: 'auto' });
 // 古いセーブや不正な値を補う
 function restore(d) {
   const f = fresh(), o = { ...f, ...d };
@@ -39,6 +39,7 @@ const objs = {};
 const dog = { x: 0, z: 0, yaw: 0.35, phase: 0, speed: 0 };
 const pose = { y: 0.62, pitch: 0, roll: 0, hp: 0, hy: 0, hr: 0, fl: 0, fr: 0, rl: 0, rr: 0, flz: 0, eye: 1, tongue: 0, ear: 0, wag: 0.4, jump: 0 };
 const cam = { yaw: 0, pitch: 0.22, dist: 3.5, target: [0,0.7,0], eye: [0,1.5,4], focus: [0,0.4,0] };
+let whineWait = 4;
 let action = null, time = 0, wet = 0, petting = 0, night = 0, blink = 3;
 const ball = { p: [1.1,0.1,0.5], show: true, held: false };
 const bubbles = [];
@@ -50,6 +51,8 @@ function say(text) {
 let ac;
 function bark(n = 1, pitch = 1) {
   if (S.mute) return;
+  const young = stage()[1] < 0.5;
+  if (Sound.play(n > 1 ? 'bark_happy' : young ? 'bark_puppy' : 'bark_adult', (young && n > 1 ? 1.18 : 1) * lerp(1, pitch, 0.5), 0.35)) return;
   try {
     ac = ac || new AudioContext(); ac.resume();
     for (let i = 0; i < n; i++) {
@@ -77,9 +80,8 @@ function gain(xp) {
     const t = TRICKS.find(t => t.lv === level());
     say(stage()[0] !== st ? `${S.name}は${stage()[0]}に成長した！` : t ? `レベル${level()}！「${t.label}」を覚えた` : `レベル${level()}になった！`);
     for (let i = 0; i < 7; i++) setTimeout(() => float('✨', headPos()), i*90);
-    earn(level()*20); diary(`レベル${level()}になった`); toast(`レベルアップ！+${level()*20}コイン`);
-    bark(2, 1.15);
-  }
+    Sound.play('levelup'); earn(level()*20); diary(`レベル${level()}になった`); toast(`レベルアップ！+${level()*20}コイン`);
+      }
   save(); ui();
 }
 
@@ -153,7 +155,7 @@ function update(dt) {
   } else {
     a.t += dt;
     if (a.type === 'eat') {
-      if (a.step === 0) { turn(0.9, dt*5); if (home()) { turn(0.9, 1); if (a.t > 0.6) { a.step = 1; a.t = 0; } } }
+      if (a.step === 0) { if (!a.poured) { a.poured = true; Sound.play('bowl'); } turn(0.9, dt*5); if (home()) { turn(0.9, 1); if (a.t > 0.6) { a.step = 1; a.t = 0; Sound.play('eat'); } } }
       else {
         const chew = Math.sin(a.t*11);
         Object.assign(g, { y: 0.5, pitch: 0.45, fl: -1.42, fr: -1.42, rl: -0.45, rr: -0.45, hp: 0.98 + chew*0.07, flz: 0.42, hy: 0, hr: 0, wag: 1, tongue: chew > 0 ? 0.6 : 0, eye: 0.6 });
@@ -162,10 +164,11 @@ function update(dt) {
     } else if (a.type === 'play') {
       g.tongue = 1; g.wag = 1;
       if (a.step === 0) {
+        if (!a.thrown) { a.thrown = true; Sound.play('throw'); }
         const k = Math.min(1, a.t/0.8);
         ball.p = mix3(a.from, a.to, k); ball.p[1] += Math.sin(k*Math.PI)*0.9;
         turn(Math.atan2(a.to[0]-dog.x, a.to[2]-dog.z), dt*7);
-        if (k >= 1) { a.step = 1; bark(1, 1.1); }
+        if (k >= 1) { a.step = 1; Sound.play('bounce'); bark(1, 1.1); }
       } else if (a.step === 1) {
         const dx = a.to[0]-dog.x, dz = a.to[2]-dog.z, d = Math.hypot(dx,dz) || 1;
         if (walkTo(a.to[0]-dx/d*0.55, a.to[2]-dz/d*0.55, 2.0, dt) || d < 0.6) { a.step = 2; a.t = 0; }
@@ -180,9 +183,11 @@ function update(dt) {
       if (home()) turn(camAng + 0.5, dt*3);
       sitPose(g); g.eye = 0.12; g.ear = 0.8; g.tongue = 0;
       if (a.t < 3.2) {
+        if (!a.washing) { a.washing = true; Sound.play('splash'); }
         wet = Math.min(1, wet + dt);
         if (bubbles.length < 55) bubbles.push({ p: [dog.x+(Math.random()-0.5)*0.8, 0.2+Math.random()*0.9, dog.z+(Math.random()-0.5)*0.9], r: 0.025+Math.random()*0.065, v: 0.02+Math.random()*0.12 });
       } else {
+        if (!a.shaken) { a.shaken = true; Sound.play('shake'); }
         g.roll = Math.sin(a.t*34)*0.22; g.hr = -Math.sin(a.t*34 + 0.8)*0.35;
         S.clean = 100;
         if (a.t > 4.6) { action = null; bubbles.length = 0; S.mood = clamp(S.mood+4,0,100); say('さっぱりした！'); float('✨', headPos()); earn(8); track('bath'); gain(8); }
@@ -194,6 +199,7 @@ function update(dt) {
       if (t.id === 'paw' && a.t > 0.8) { g.fr = -0.75 + Math.sin(a.t*7)*0.08; g.hr = 0.15; }
       if (t.id === 'spin') { dog.yaw = a.yaw0 + smooth(0,1,k)*Math.PI*2; dog.speed = 1.3; }
       if (t.id === 'jump') {
+        if (k >= 0.8 && !a.landed) { a.landed = true; Sound.play('jump'); }
         if (k < 0.25) { g.y = 0.50; g.fl = g.fr = -0.5; g.rl = g.rr = 0.5; }
         else if (k < 0.8) { const j = (k-0.25)/0.55; g.jump = Math.sin(j*Math.PI)*0.65; g.fl = g.fr = -1.0; g.rl = g.rr = 0.9; g.pitch = lerp(-0.35,0.3,j); }
       }
@@ -204,12 +210,15 @@ function update(dt) {
     }
   }
   if (dog.speed > 0) {
+    const before = Math.floor(dog.phase/Math.PI);
     dog.phase += dt*(5 + dog.speed*5);
+    if (Math.floor(dog.phase/Math.PI) !== before) Sound.play('step', 0.92 + Math.random()*0.18, 0.16);
     const s = Math.sin(dog.phase)*(0.3 + dog.speed*0.2);
     g.fl = s; g.rr = s; g.fr = -s; g.rl = -s; g.y = 0.62 + Math.abs(Math.cos(dog.phase))*0.035*dog.speed;
   }
   const k = 1 - Math.exp(-dt*11);
   for (const key in pose) pose[key] = lerp(pose[key], g[key], key === 'jump' || key === 'roll' || dog.speed > 0 ? Math.min(1,k*2) : k);
+  if (!S.asleep && !action && !mode && (S.mood < 30 || S.food < 25) && (whineWait -= dt) <= 0) { whineWait = 18; Sound.play('whine'); }
   petting -= dt; blink -= dt; if (blink < -0.14) blink = 2 + Math.random()*4;
   if (!a || a.type !== 'bath' || a.t > 3.2) wet = Math.max(0, wet - dt*0.7);
   for (const b of bubbles) b.p[1] += b.v*dt;
@@ -329,10 +338,11 @@ function bind() {
   $('#tricks').innerHTML = TRICKS.map(t => `<button id="t-${t.id}"></button>`).join('');
   for (const t of TRICKS) $('#t-'+t.id).onclick = () => trick(t);
   for (const k in ACTIONS) $('#b-'+k).onclick = () => ACTIONS[k]();
-  $('#mute').onclick = () => { S.mute = !S.mute; Sound.bgm(); save(); ui(); };
+  $('#mute').onclick = () => { S.mute = !S.mute; Sound.unlock(); syncSound(); save(); ui(); };
   $('#foods').onclick = e => { const b = e.target.closest('[data-food]'); if (b) serve(b.dataset.food); };
   $('#coins').onclick = () => openMenu('shop');
-  addEventListener('pointerdown', () => Sound.bgm(), { once: true });
+  for (const type of ['pointerdown','pointerup','keydown']) addEventListener(type, () => Sound.unlock(), true);
+  addEventListener('click', e => { const b = e.target.closest('button'); if (b && !['coins','mute'].includes(b.id) && !b.dataset.do?.match(/^(food|ball|wear|coat|go)/)) Sound.play('tap'); }, true);
   bindMenu();
   $('#name').onclick = () => { $('#dlg').hidden = false; $('#input').value = S.name; };
   $('#ok').onclick = () => { S.name = $('#input').value.trim().slice(0,10) || S.name; $('#dlg').hidden = true; save(); ui(); };
@@ -357,7 +367,7 @@ function bind() {
 }
 let lastPet = 0;
 function pet() {
-  float('❤️', headPos()); S.mood = clamp(S.mood+3, 0, 100);
+  Sound.play('pet', 0.9 + Math.random()*0.2, 0.45); float('❤️', headPos()); S.mood = clamp(S.mood+3, 0, 100);
   track('pet');
   if (time - lastPet > 3) { lastPet = time; earn(1); gain(2); } else ui();
 }
@@ -393,7 +403,7 @@ function init() {
   let prev = performance.now(), tick = 0, slow = 0, frames = 0;
   const loop = now => {
     const raw = (now-prev)/1000, dt = Math.min(0.05, raw); prev = now;
-    update(dt); updateCamera(dt); R.render(scene(), cam, environment(), time);
+    update(dt); syncSound(); updateCamera(dt); R.render(scene(), cam, environment(), time);
     if ((tick += dt) > 0.5) { tick = 0; daily(); ui(); save(); }
     // 重い端末では毛の層を減らす
     if (S.quality === 'auto' && frames++ > 30 && raw < 0.5) { slow = lerp(slow, raw, 0.03); if (slow > 0.034 && R.density > 0.45) { R.density -= 0.15; R.dpr = Math.max(1, R.dpr - 0.3); R.shells = Math.max(4, R.shells - 1); slow = 0; frames = 0; } }
@@ -402,5 +412,8 @@ function init() {
   requestAnimationFrame(loop);
   say(S.asleep ? `${S.name}はすやすや眠っています` : `${S.name}をなでたり、お世話してあげよう`);
 }
-addEventListener('visibilitychange', () => document.hidden && save());
+const syncSound = () => Sound.sync({ night: (S.clock === 'auto' ? hourSky() : S.clock) === 'night', pant: action?.type === 'play' && action.step > 0 || !!mode?.panting });
+addEventListener('visibilitychange', () => {
+  if (document.hidden) { save(); syncSound(); Sound.ac?.suspend(); } else Sound.ac?.resume();
+});
 setTimeout(() => { try { init(); } catch (e) { console.error(e); $('#loading').textContent = '起動できませんでした: ' + e.message; } }, 60);
