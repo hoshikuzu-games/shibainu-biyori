@@ -1,6 +1,6 @@
 # しばいぬ日和
 
-ブラウザで遊べる3Dの柴犬育成ゲームです。外部ライブラリや画像素材は使わず、WebGL2とJavaScriptだけで動きます。
+ブラウザで遊べる3Dの柴犬育成ゲームです。外部ライブラリや画像素材は使わず、WebGL2とJavaScriptで描画します。
 
 ## 遊び方
 
@@ -40,7 +40,8 @@
 - `index.html` 画面
 - `css/style.css` 見た目
 - `js/data.js` アイテム・場所・実績などの定義
-- `js/audio.js` 効果音とBGM
+- `js/audio.js` 効果音・BGM・環境音の再生
+- `sounds/` 音声ファイル(MP3)
 - `js/world.js` 背景の小物と着せ替え
 - `js/extras.js` メニュー・ミニゲーム・おさんぽ・記録・写真
 - `js/math.js` 行列計算
@@ -49,3 +50,10 @@
 - `js/dog.js` 柴犬の形と毛色
 - `js/renderer.js` 描画(影・毛並み・芝生・空・背景ぼかし)
 - `js/game.js` 育成システム・アニメーション・操作
+
+## 音のクレジット
+
+- "Puppy Barking" / "Dog Panting Fast" by Daniel Simon — SoundBible.com — [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- "Leaves in the wind" by Gravity Sound — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+上記は切り出し・音量調整・ループ加工をしています。全音声の入手元とライセンスは [sounds/CREDITS.md](sounds/CREDITS.md) を参照してください。
