@@ -36,6 +36,7 @@
 - `css/style.css` 見た目
 - `js/math.js` 行列計算
 - `js/mesh.js` なめらかなメッシュ生成
+- `js/fur.js` 毛を1本ずつ生成
 - `js/dog.js` 柴犬の形と毛色
-- `js/renderer.js` 描画(影・毛並み・芝生・空)
+- `js/renderer.js` 描画(影・毛並み・芝生・空・背景ぼかし)
 - `js/game.js` 育成システム・アニメーション・操作
