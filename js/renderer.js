@@ -4,7 +4,7 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 uniform mat4 uM, uVP, uL; uniform float uShell, uTime, uWet;
 out vec3 vW, vN, vO; out vec4 vC, vS; out float vH;
 void main(){
-  vec3 p = aP + aN*aC.a*uShell*(1.0-0.45*uWet);
+  vec3 p = aP + aN*aC.a*uShell*0.7*(1.0-0.45*uWet);
   vec4 w = uM*vec4(p,1.0);
   w.y -= aC.a*uShell*uShell*(0.45+uWet*0.8);
   w.x += sin(uTime*2.0+aP.y*14.0)*aC.a*uShell*uShell*0.10;
@@ -36,7 +36,7 @@ void main(){
   if(vC.a>0.) col*=0.88+0.24*mott;
   if(vH>0.){
     if(vC.a<0.001) discard;
-    vec3 q=vO*125.; q+=noise(vO*19.)*1.8;
+    vec3 q=vO*210.; q+=noise(vO*19.)*1.8;
     float s=noise(q)*0.75+noise(q*2.1)*0.25;
     a=smoothstep(vH*0.62+0.16, vH*0.62+0.34, s)*(1.0-vH*0.55);
     if(a<0.02) discard;
@@ -68,13 +68,63 @@ void main(){
   if(uAlpha<0.99) { a=uAlpha*(0.15+fr*1.4); c=mix(vec3(0.8,0.9,1.0),vec3(1.0),fr)+pow(max(dot(N,H),0.),60.); }
   o=vec4(tone(c),a);
 }`;
+const HAIR_VS = `#version 300 es
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aT; layout(location=2) in vec3 aN; layout(location=3) in vec3 aC; layout(location=4) in vec2 aS;
+uniform mat4 uM, uVP, uL; uniform float uTime, uWet; uniform vec3 uEye;
+out vec3 vW, vT, vN, vC, vO; out vec4 vS; out float vU;
+void main(){
+  vec3 N=normalize(mat3(uM)*aN), T=normalize(mat3(uM)*aT);
+  vec3 w=(uM*vec4(aP,1.)).xyz;
+  w-=N*max(dot(T,N),0.)*aS.y*0.018*uWet;
+  w.y-=aS.y*aS.y*0.012*uWet;
+  w.x+=sin(uTime*2.1+aP.y*17.+aP.z*13.)*0.0022*aS.y*aS.y;
+  vec3 side=normalize(cross(T,uEye-w));
+  w+=side*aS.x*(1.+uWet*0.4);
+  vW=w; vT=T; vN=N; vC=aC; vO=aP; vU=aS.y; vS=uL*vec4(w+N*0.012,1.); gl_Position=uVP*vec4(w,1.);
+}`;
+const HAIR_FS = `#version 300 es
+${COMMON}
+in vec3 vW, vT, vN, vC, vO; in vec4 vS; in float vU; uniform float uDirt, uWet; out vec4 o;
+void main(){
+  vec3 col=pow(vC,vec3(2.2)); vec3 N=normalize(vN), T=normalize(vT), V=normalize(uEye-vW);
+  col=mix(col,vec3(0.07,0.045,0.025),uDirt*smoothstep(0.52,0.72,noise(vO*9.+3.))*0.8)*(1.-0.3*uWet);
+  float sh=shadow(vS);
+  float diff=clamp((dot(N,uSun)+0.5)/1.5,0.,1.);
+  vec3 amb=mix(vec3(0.20,0.17,0.12),uSky,N.y*0.5+0.5);
+  float ao=0.62+0.5*vU;
+  vec3 c=col*(amb*ao+uSunCol*diff*(0.22+0.78*sh)*(0.75+0.35*vU));
+  vec3 H=normalize(uSun+V);
+  float th=dot(normalize(T+N*0.12),H); float sp=pow(sqrt(max(1.-th*th,0.)),70.);
+  c+=uSunCol*sp*(0.025+0.07*uWet)*(col+0.15)*sh*diff*vU;
+  c+=uSunCol*pow(1.-max(dot(N,V),0.),3.)*vU*0.11*(col+0.1)*(0.4+0.6*sh);
+  c=mix(c,uFog,smoothstep(7.,32.,length(vW-uEye)));
+  o=vec4(tone(c), 1.-smoothstep(0.45,1.0,vU)*0.8);
+}`;
+const POST_FS = `#version 300 es
+precision highp float; in vec2 v; uniform sampler2D uColor, uDepth; uniform vec2 uPx; uniform float uFocus, uTime; out vec4 o;
+float dist(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*0.1*80./(80.1-z*79.9); }
+float coc(float d){ return clamp((d-uFocus-0.55)/2.6,0.,1.) + clamp((uFocus-1.1-d)/0.9,0.,1.)*0.7; }
+void main(){
+  vec2 uv=v*0.5+0.5; float d=dist(uv), b=coc(d);
+  vec3 sum=texture(uColor,uv).rgb; float n=1.;
+  if(b>0.02) for(int i=1;i<40;i++){
+    float r=sqrt(float(i)/40.), a=float(i)*2.39996;
+    vec2 p=uv+vec2(cos(a),sin(a))*r*b*uPx*13.;
+    float dd=dist(p), w=dd>=d-0.4?1.:coc(dd);
+    sum+=texture(uColor,p).rgb*w; n+=w; }
+  vec3 c=sum/n;
+  c=mix(vec3(dot(c,vec3(0.3,0.6,0.1))),c,0.94);
+  c*=1.-0.22*dot(v*0.65,v*0.65);
+  c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*91.,vec2(12.99,78.23)))*43758.5)-0.5)*0.022;
+  o=vec4(c,1.);
+}`;
 const GRASS_VS = `#version 300 es
 layout(location=0) in vec2 aB; layout(location=1) in vec4 aI; layout(location=2) in vec2 aR;
 uniform mat4 uVP, uL; uniform float uTime; out vec3 vW; out vec4 vS; out float vT, vR;
 void main(){
   float t=aB.y, h=aI.w; float c=cos(aR.x), s=sin(aR.x);
   float bend=(0.35+0.4*aR.y)*t*t + sin(uTime*1.6+aI.x*2.+aI.z)*0.14*t*t;
-  vec3 p=aI.xyz+vec3(c*aB.x*0.016*(1.-t)+(-s)*bend*h, t*h*(1.-0.25*bend), s*aB.x*0.016*(1.-t)+c*bend*h);
+  vec3 p=aI.xyz+vec3(c*aB.x*0.0085*(1.-t*t)+(-s)*bend*h, t*h*(1.-0.25*bend), s*aB.x*0.0085*(1.-t*t)+c*bend*h);
   vW=p; vT=t; vR=aR.y; vS=uL*vec4(p,1.); gl_Position=uVP*vec4(p,1.);
 }`;
 const GRASS_FS = `#version 300 es
@@ -107,7 +157,7 @@ void main(){
 
 class Renderer {
   constructor(canvas) {
-    const gl = this.gl = canvas.getContext('webgl2', { antialias: true });
+    const gl = this.gl = canvas.getContext('webgl2', { antialias: false });
     if (!gl) throw new Error('WebGL2に対応していないブラウザです');
     this.canvas = canvas;
     this.main = this.program(VS, FS);
@@ -130,9 +180,13 @@ class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    this.shells = 22;
+    this.shells = 7;
+    this.density = 1;
+    this.hair = this.program(HAIR_VS, HAIR_FS);
+    this.post = this.program(SKY_VS, POST_FS);
+    this.dpr = Math.min(devicePixelRatio || 1, 2);
     this.vaoEmpty = gl.createVertexArray();
-    this.makeGrass(11000);
+    this.makeGrass(30000);
   }
   program(v, f) {
     const gl = this.gl, p = gl.createProgram();
@@ -160,14 +214,47 @@ class Renderer {
     gl.bindVertexArray(null);
     return { vao, n: m.idx.length };
   }
+  hairMesh(m) {
+    const gl = this.gl, vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
+    [[0,3,0],[1,3,12],[2,3,24],[3,3,36],[4,2,48]].forEach(([i,s,o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,s,gl.FLOAT,false,56,o); });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, n: m.idx.length };
+  }
+  targets(W, H) {
+    const gl = this.gl;
+    if (this.tw === W && this.th === H) return;
+    if (this.t) { this.t.fb.forEach(f => gl.deleteFramebuffer(f)); this.t.rb.forEach(r => gl.deleteRenderbuffer(r)); this.t.tx.forEach(x => gl.deleteTexture(x)); }
+    this.tw = W; this.th = H;
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    const ms = gl.createFramebuffer(), res = gl.createFramebuffer(), rb = [], tx = [];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
+    for (const [fmt, att] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+      const r = gl.createRenderbuffer(); rb.push(r); gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, att, gl.RENDERBUFFER, r);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res); gl.activeTexture(gl.TEXTURE1);
+    for (const [fmt, att, filter] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0, gl.LINEAR], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT, gl.NEAREST]]) {
+      const t = gl.createTexture(); tx.push(t); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, W, H);
+      for (const k of ['MIN','MAG']) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_${k}_FILTER`], filter);
+      for (const k of ['S','T']) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_WRAP_${k}`], gl.CLAMP_TO_EDGE);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, att, gl.TEXTURE_2D, t, 0);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    this.t = { ms, res, rb, tx, fb: [ms, res] };
+  }
   makeGrass(count) {
     const gl = this.gl, blade = [];
       for (let i = 0; i < 3; i++) { const a = i/3, b = (i+1)/3; blade.push(-1,a, 1,a, 1,b, -1,a, 1,b, -1,b); }
     const inst = []; let seed = 7;
     const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
     while (inst.length < count*6) {
-      const r = Math.sqrt(rnd())*8.5, a = rnd()*Math.PI*2;
-      const h = r < 1.8 ? 0.028 + rnd()*0.035 : 0.06 + rnd()*0.13;
+      const r = Math.pow(rnd(), 0.68)*8.5, a = rnd()*Math.PI*2;
+      const h = r < 1.8 ? 0.035 + rnd()*0.055 : 0.06 + rnd()*0.13;
       inst.push(Math.sin(a)*r, 0, Math.cos(a)*r, h, rnd()*6.283, rnd());
     }
     this.grass = gl.createVertexArray(); gl.bindVertexArray(this.grass);
@@ -180,7 +267,7 @@ class Renderer {
   }
   render(list, cam, env, time) {
     const gl = this.gl, c = this.canvas;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const dpr = this.dpr;
     const W = Math.round(c.clientWidth*dpr), H = Math.round(c.clientHeight*dpr);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const asp = W/H, fov = asp < 1 ? 0.82 : 0.62;
@@ -215,7 +302,7 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0,0,this.size,this.size); gl.clear(gl.DEPTH_BUFFER_BIT);
     common(this.depth); gl.uniformMatrix4fv(this.depth.u.uVP, false, light);
     for (const o of list) if (!o.ground && o.alpha === undefined) draw(this.depth, o, o.fur ? 0.45 : 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,W,H); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    this.targets(W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, this.t.ms); gl.viewport(0,0,W,H); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     // 本体
     common(this.main);
@@ -227,7 +314,15 @@ class Renderer {
     gl.uniform3fv(this.sky.u.uF, f); gl.uniform3fv(this.sky.u.uR, r.map(v => v*t*asp)); gl.uniform3fv(this.sky.u.uU, u.map(v => v*t));
     gl.uniform1f(this.sky.u.uNight, env.night);
     gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(this.vaoEmpty); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    // 毛並みと泡
+    // 1本ずつの毛
+    gl.disable(gl.CULL_FACE); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    common(this.hair);
+    for (const o of list) if (o.hair) {
+      gl.uniformMatrix4fv(this.hair.u.uM, false, o.m); gl.uniform1f(this.hair.u.uWet, env.wet); gl.uniform1f(this.hair.u.uDirt, env.dirt);
+      gl.bindVertexArray(o.hair.vao); gl.drawElements(gl.TRIANGLES, Math.floor(o.hair.n/9*this.density)*9, gl.UNSIGNED_INT, 0);
+    }
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    // 下毛と泡
     gl.enable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.colorMask(true,true,true,false);
     common(this.main);
@@ -235,5 +330,14 @@ class Renderer {
     gl.depthMask(false);
     for (const o of list) if (o.alpha !== undefined) draw(this.main, o, 0);
     gl.depthMask(true); gl.colorMask(true,true,true,true);
+    // 背景ぼかし
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.t.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.t.res);
+    gl.blitFramebuffer(0,0,W,H, 0,0,W,H, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    const P = this.post; gl.useProgram(P.p); gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.t.tx[0]); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.t.tx[1]); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(P.u.uColor, 1); gl.uniform1i(P.u.uDepth, 2); gl.uniform2f(P.u.uPx, dpr/W, dpr/H);
+    gl.uniform1f(P.u.uFocus, Math.hypot(...sub(cam.eye, cam.target))); gl.uniform1f(P.u.uTime, time);
+    gl.bindVertexArray(this.vaoEmpty); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

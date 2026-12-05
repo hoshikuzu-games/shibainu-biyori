@@ -112,7 +112,7 @@ function sitPose(g) { Object.assign(g, { y: 0.46, pitch: -0.6, fl: 0.6, fr: 0.6,
 function update(dt) {
   time += dt; pass(dt/60); dog.speed = 0;
   const g = { y: 0.62, pitch: 0, roll: 0, hp: Math.sin(time*0.8)*0.03, hy: Math.sin(time*0.37)*0.22, hr: Math.sin(time*0.23)*0.08,
-    fl: 0, fr: 0, rl: 0, rr: 0, flz: 0, eye: 1, tongue: S.mood > 55 ? 1 : 0, ear: S.mood < 30 ? 1 : 0, wag: S.mood/100, jump: 0 };
+    fl: 0, fr: 0, rl: 0, rr: 0, flz: 0, eye: 1, tongue: 0, ear: S.mood < 30 ? 1 : 0, wag: S.mood/100, jump: 0 };
   if (S.mood < 25) { g.hp = 0.35; g.hy *= 0.4; }
   const camAng = Math.atan2(cam.eye[0]-dog.x, cam.eye[2]-dog.z);
   const home = () => walkTo(0, 0, 1.2, dt);
@@ -188,8 +188,8 @@ function update(dt) {
 }
 
 function scene() {
-  const list = [], s = stage()[1], size = lerp(0.84, 1.04, s), headS = lerp(1.12, 0.96, s), legS = lerp(0.94, 1.06, s);
-  const add = (mesh, m, o = {}) => list.push({ mesh, m, ...o });
+  const list = [], s = stage()[1], size = lerp(0.84, 1.03, s), headS = lerp(1.04, 0.89, s), legS = lerp(0.99, 1.13, s);
+  const add = (mesh, m, o = {}) => list.push({ mesh, m, hair: o.fur ? objs.hair.get(mesh) : null, ...o });
   const P2 = pose, breathe = Math.sin(time*(S.asleep ? 1.7 : 3))*0.012;
   const root = M.chain(M.t(dog.x, P2.jump, dog.z), M.ry(dog.yaw), M.s(size));
   const lift = (legS-1)*0.52 * clamp((P2.y-0.27)/0.35);
@@ -199,36 +199,37 @@ function scene() {
   add(objs.head, head, { fur: true });
   const twitch = Math.max(0, Math.sin(time*1.7)*8 - 7.4);
   for (const [mesh, side] of [[objs.earL,1],[objs.earR,-1]])
-    add(mesh, M.chain(head, M.t(side*0.175,0.385,0.035), M.rz(-side*(0.16 + P2.ear*0.55 + (side>0?twitch*0.25:0))), M.rx(-P2.ear*0.45), M.ry(side*0.22)), { fur: true });
+    add(mesh, M.chain(head, M.t(side*0.152,0.365,0.030), M.rz(-side*(0.16 + P2.ear*0.55 + (side>0?twitch*0.25:0))), M.rx(-P2.ear*0.45), M.ry(side*0.22)), { fur: true });
   const open = clamp(P2.eye * (blink < 0 ? 0.08 : 1), 0.08, 1);
   for (const side of [1,-1]) {
-    const e = M.chain(head, M.t(side*0.118, 0.185, G.eyeZ - 0.016), M.ry(side*0.28));
+    const e = M.chain(head, M.t(side*0.108, 0.178, G.eyeZ - 0.022), M.ry(side*0.30), M.rz(side*0.13));
     if (open > 0.25) {
-      add(objs.eye, M.mul(e, M.s(0.043, 0.044*open, 0.030)), { gloss: 1.3 });
-      add(objs.shine, M.chain(e, M.t(-0.013, 0.015*open, 0.0295), M.s(0.0085, 0.0085*open, 0.004)), { gloss: 3 });
-    } else { // 閉じ目(にっこりした線)
-      for (let i = -3; i <= 3; i++) add(objs.dark, M.chain(e, M.t(i*0.013, 0.008 - i*i*0.0017, 0.034), M.s(0.0095,0.0062,0.006)));
+      add(objs.eye, M.mul(e, M.s(0.031, 0.029, 0.026)), { gloss: 1.1 });
+      add(objs.lid, M.chain(e, M.t(0,0,0.019), M.s(0.0295, 0.0205*open, 0.028)), { gloss: 0.12 });
+      add(objs.shine, M.chain(e, M.t(-0.008, 0.007*open, 0.0258), M.s(0.0042, 0.0038*open, 0.0016)), { gloss: 3 });
+    } else { // 閉じたまぶた
+      for (let i = -6; i <= 6; i++) add(objs.dark, M.chain(e, M.t(i*0.0046, -0.004 + i*i*0.00016, 0.024 - i*i*0.0002), M.s(0.0042,0.0028,0.004)));
     }
   }
-  add(objs.nose, M.chain(head, M.t(0,0.115,G.noseZ - 0.004), M.s(0.052,0.036,0.032)), { gloss: 0.7 });
+  add(objs.nose, M.chain(head, M.t(0,0.113,G.noseZ - 0.006)), { gloss: 0.45 });
   // 口
   for (let i = -14; i <= 14; i++) {
-    const x = i*0.0036, u = Math.abs(i)/14, y = 0.051 - Math.sin(u*Math.PI)*0.011 + u*u*u*0.006;
+    const x = i*0.0033, u = Math.abs(i)/14, y = 0.059 - Math.sin(u*Math.PI)*0.006 + u*u*u*0.004;
     let z = 0.55; while (G.headF([x,y,z]) > 0.006 && z > 0) z -= 0.003;
     (G.mouth ||= {})[i] ??= [x,y,z];
-    add(objs.dark, M.chain(head, M.t(...G.mouth[i]), M.s(0.0045,0.0036,0.0045)));
+    add(objs.dark, M.chain(head, M.t(...G.mouth[i]), M.s(0.0034,0.0023*(1-u*0.45),0.004)));
   }
-  for (let i = 0; i < 3; i++) add(objs.dark, M.chain(head, M.t(0, 0.088 - i*0.012, G.noseZ - 0.004 - i*0.004), M.s(0.0045,0.009,0.005)));
+  for (let i = 0; i < 3; i++) add(objs.dark, M.chain(head, M.t(0, 0.084 - i*0.009, G.noseZ - 0.004 - i*0.004), M.s(0.0045,0.009,0.005)));
   if (P2.tongue > 0.05 && !ball.held)
-    add(objs.tongue, M.chain(head, M.t(0, 0.031 - P2.tongue*0.012 + Math.sin(time*9)*0.002, G.mouth[0][2] - 0.025), M.rx(0.45), M.s(0.034, 0.012, 0.047*P2.tongue)), { gloss: 0.25 });
+    add(objs.tongue, M.chain(head, M.t(0, 0.049 - P2.tongue*0.005 + Math.sin(time*9)*0.001, G.mouth[0][2] - 0.022), M.rx(0.5), M.s(0.019, 0.007, 0.024*P2.tongue)), { gloss: 0.25 });
   for (const [mesh, x, y, z, key] of [[objs.front,0.155,-0.08,0.26,'fl'],[objs.front,-0.155,-0.08,0.26,'fr'],[objs.rear,0.17,-0.06,-0.30,'rl'],[objs.rear,-0.17,-0.06,-0.30,'rr']])
-    add(mesh, M.chain(body, M.t(x,y,z), M.rz((x > 0 ? 1 : -1) * (0.025 + (key[0] === 'f' ? P2.flz : 0))), M.rx(P2[key]), M.s(1, legS, 1)), { fur: true });
+    add(mesh, M.chain(body, M.t(x*0.94,y,z), M.rz((x > 0 ? 1 : -1) * (0.025 + (key[0] === 'f' ? P2.flz : 0))), M.rx(P2[key]), M.s(1, legS, 1)), { fur: true });
   const wag = Math.sin(time*(5 + P2.wag*9))*P2.wag*0.42;
   add(objs.tail, M.chain(body, M.t(0,0.13,-0.47), M.rz(wag), M.ry(wag*0.4)), { fur: true });
   // 首輪
   const collar = M.chain(body, M.t(0,0.245,0.378), M.rx(0.52));
   add(objs.collar, collar, { gloss: 0.15 });
-  add(objs.tag, M.chain(collar, M.t(0,-0.045,0.248), M.s(0.038)), { gloss: 0.9 });
+  add(objs.tag, M.chain(collar, M.t(0,-0.034,0.2), M.s(0.025)), { gloss: 0.9 });
 
   const bp = ball.held ? M.point(head, [0,0.015,0.43]).slice(0,3) : ball.p;
   add(objs.ball, M.chain(M.t(...bp), M.ry(time*(action?.step === 0 ? 8 : 0)), M.rz(0.4), M.s(0.1)), { gloss: 0.35 });
@@ -316,9 +317,10 @@ function init() {
   R = new Renderer($('#view'));
   G = buildDog();
   for (const k in G) if (G[k] && G[k].data) objs[k] = R.mesh(G[k]);
+  objs.hair = new Map(Object.keys(G.fur).map(k => [objs[k], R.hairMesh(G.fur[k])]));
   const torus = (R0, r, col) => R.mesh(surface(64, 16, (u,v) => { const a = u*6.2832, b = -v*6.2832, n = [Math.cos(b)*Math.sin(a), Math.sin(b), Math.cos(b)*Math.cos(a)];
     return { p: [R0*Math.sin(a)+r*n[0], r*n[1], R0*Math.cos(a)+r*n[2]], n, c: col }; }));
-  objs.collar = torus(0.228, 0.029, [0.78,0.10,0.12]);
+  objs.collar = torus(0.19, 0.017, [0.50,0.09,0.09]);
   objs.tag = R.mesh(sphere([0.95,0.74,0.22]));
   objs.ball = R.mesh(sphere(p => Math.abs(p[1]) < 0.2 ? [0.97,0.95,0.9] : [0.12,0.45,0.82], 64));
   objs.bowl = R.mesh(lathe([[0,0.025],[0.13,0.028],[0.16,0.05],[0.185,0.105],[0.198,0.118],[0.212,0.11],[0.24,0.02],[0.235,0.002]].reverse(), [0.80,0.24,0.2]));
@@ -339,7 +341,7 @@ function init() {
     update(dt); updateCamera(dt); R.render(scene(), cam, environment(), time);
     if ((tick += dt) > 0.5) { tick = 0; ui(); save(); }
     // 重い端末では毛の層を減らす
-    if (frames++ > 30 && raw < 0.5) { slow = lerp(slow, raw, 0.03); if (slow > 0.036 && R.shells > 10) { R.shells -= 4; slow = 0; frames = 0; } }
+    if (frames++ > 30 && raw < 0.5) { slow = lerp(slow, raw, 0.03); if (slow > 0.034 && R.density > 0.45) { R.density -= 0.15; R.dpr = Math.max(1, R.dpr - 0.3); R.shells = Math.max(4, R.shells - 1); slow = 0; frames = 0; } }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
