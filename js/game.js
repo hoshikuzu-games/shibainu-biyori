@@ -1,9 +1,21 @@
 // ゲーム本体
 const $ = s => document.querySelector(s);
 const SAVE = 'shiba-sodate-v1';
-const fresh = () => ({ name: 'こむぎ', food: 70, mood: 70, energy: 80, clean: 90, xp: 0, born: Date.now(), last: Date.now(), asleep: false, mute: false });
+const fresh = () => ({ name: 'こむぎ', food: 70, mood: 70, energy: 80, clean: 90, xp: 0, born: Date.now(), last: Date.now(), asleep: false, mute: false,
+  coins: 100, coat: 'red', inv: { chicken: 2 }, owned: {}, wear: { collar: 'c_red', hat: null, face: null, neck: null }, ball: 'blue', place: 'garden',
+  count: {}, done: {}, daily: null, diary: [], bond: 0, best: { catch: 0 }, album: [], bgm: false, clock: 'auto', quality: 'auto' });
+// 古いセーブや不正な値を補う
+function restore(d) {
+  const f = fresh(), o = { ...f, ...d };
+  for (const k of ['inv','owned','wear','count','done','best']) o[k] = { ...f[k], ...(d[k] || {}) };
+  if (!COATS[o.coat]) o.coat = 'red'; if (!PLACES[o.place]) o.place = 'garden'; if (!BALLS[o.ball]) o.ball = 'blue';
+  for (const k in o.wear) if (o.wear[k] && !WEAR[o.wear[k]]) o.wear[k] = f.wear[k];
+  if (!Array.isArray(o.diary)) o.diary = []; if (!Array.isArray(o.album)) o.album = [];
+  o.album = o.album.filter(u => typeof u === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(u));
+  return o;
+}
 let S = fresh();
-try { S = { ...S, ...JSON.parse(localStorage.getItem(SAVE) || '{}') }; } catch (e) {}
+try { S = restore(JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch (e) {}
 const save = () => { S.last = Date.now(); try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) {} };
 
 // 時間経過(1分あたりの変化量)
@@ -65,6 +77,7 @@ function gain(xp) {
     const t = TRICKS.find(t => t.lv === level());
     say(stage()[0] !== st ? `${S.name}は${stage()[0]}に成長した！` : t ? `レベル${level()}！「${t.label}」を覚えた` : `レベル${level()}になった！`);
     for (let i = 0; i < 7; i++) setTimeout(() => float('✨', headPos()), i*90);
+    earn(level()*20); diary(`レベル${level()}になった`); toast(`レベルアップ！+${level()*20}コイン`);
     bark(2, 1.15);
   }
   save(); ui();
@@ -77,7 +90,14 @@ function start(type, extra = {}) {
   action = { type, t: 0, step: 0, ...extra };
 }
 const ACTIONS = {
-  eat() { if (S.food > 95) return say('おなかいっぱいみたい'); start('eat'); },
+  eat() {
+    if (S.food > 95) return say('おなかいっぱいみたい');
+    if (S.asleep || action || mode) return start('eat');
+    const have = Object.keys(FOODS).filter(k => k === 'kibble' || S.inv[k] > 0);
+    if (have.length === 1) return serve('kibble');
+    $('#foods').innerHTML = have.map(k => `<button data-food="${k}"><b>${FOODS[k].icon}</b>${FOODS[k].name}${k === 'kibble' ? '' : ' ×' + S.inv[k]}</button>`).join('');
+    $('#foods').hidden = !$('#foods').hidden;
+  },
   play() { if (S.energy < 15) return say('つかれて遊べないみたい。寝かせてあげよう'); if (action || S.asleep) return start('play');
     const a = Math.random()*2 - 1; start('play', { from: [dog.x, 0.7, dog.z+1.2], to: [Math.sin(a*1.4)*1.5, 0.1, Math.cos(a*1.4)*0.9 - 0.4] }); },
   bath() { if (S.clean > 95) return say('もうピカピカだよ'); start('bath'); },
@@ -86,13 +106,18 @@ const ACTIONS = {
     say(S.asleep ? 'おやすみ…' : 'おはよう！'); if (!S.asleep) bark(1); save(); ui();
   },
 };
+function serve(k) { $('#foods').hidden = true; if (S.asleep || action || mode) return; if (k !== 'kibble') { if (!(S.inv[k] > 0)) return; S.inv[k]--; } start('eat', { dish: k }); }
 const TRICKS = [
   { id: 'sit', label: 'おすわり', lv: 1, dur: 2.6 },
   { id: 'paw', label: 'おて', lv: 2, dur: 2.8 },
   { id: 'spin', label: 'くるん', lv: 3, dur: 1.8 },
+  { id: 'down', label: 'ふせ', lv: 4, dur: 2.8 },
   { id: 'jump', label: 'ジャンプ', lv: 5, dur: 1.6 },
+  { id: 'roll', label: 'ごろん', lv: 6, dur: 2.8 },
+  { id: 'dance', label: 'ダンス', lv: 8, dur: 4 },
 ];
 function trick(t) {
+  if (mode) return;
   if (level() < t.lv) return say(`レベル${t.lv}で覚えます`);
   if (S.energy < 8) return say('つかれているみたい');
   start('trick', { trick: t, yaw0: dog.yaw });
@@ -117,7 +142,8 @@ function update(dt) {
   const camAng = Math.atan2(cam.eye[0]-dog.x, cam.eye[2]-dog.z);
   const home = () => walkTo(0, 0, 1.2, dt);
   const a = action;
-  if (S.asleep) {
+  if (mode) mode.update(dt, g);
+  else if (S.asleep) {
     Object.assign(g, { y: 0.27, pitch: 0, roll: 0.06, hp: 0.5, hy: 0.35, hr: 0.2, fl: -1.42, fr: -1.42, rl: -1.4, rr: -1.4, eye: 0.05, tongue: 0, ear: 0.7, wag: 0 });
     if (Math.floor(time/1.6) !== Math.floor((time-dt)/1.6)) float('💤', headPos().map((v,i) => i === 1 ? 0.8 : v));
     if (S.energy >= 100) ACTIONS.sleep();
@@ -131,7 +157,7 @@ function update(dt) {
       else {
         const chew = Math.sin(a.t*11);
         Object.assign(g, { y: 0.5, pitch: 0.45, fl: -1.42, fr: -1.42, rl: -0.45, rr: -0.45, hp: 0.98 + chew*0.07, flz: 0.42, hy: 0, hr: 0, wag: 1, tongue: chew > 0 ? 0.6 : 0, eye: 0.6 });
-        if (a.t > 3.8) { S.food = clamp(S.food+32,0,100); S.mood = clamp(S.mood+5,0,100); action = null; say('ごちそうさま！'); float('🍖', headPos()); gain(7); }
+        if (a.t > 3.8) { const f = FOODS[a.dish || 'kibble']; S.food = clamp(S.food+f.food,0,100); S.mood = clamp(S.mood+f.mood,0,100); action = null; say('ごちそうさま！'); float(f.icon, headPos()); earn(5); track('eat'); gain(f.xp); }
       }
     } else if (a.type === 'play') {
       g.tongue = 1; g.wag = 1;
@@ -148,7 +174,7 @@ function update(dt) {
       } else if (home()) {
         ball.held = false; ball.p = [dog.x + Math.sin(dog.yaw)*0.85, 0.1, dog.z + Math.cos(dog.yaw)*0.85]; action = null;
         S.mood = clamp(S.mood+18,0,100); S.energy = clamp(S.energy-11,0,100); S.food = clamp(S.food-5,0,100); S.clean = clamp(S.clean-9,0,100);
-        say('ボールを持ってきた！'); float('❤️', headPos()); gain(11);
+        say('ボールを持ってきた！'); float('❤️', headPos()); earn(12); track('play'); gain(11);
       }
     } else if (a.type === 'bath') {
       if (home()) turn(camAng + 0.5, dt*3);
@@ -159,7 +185,7 @@ function update(dt) {
       } else {
         g.roll = Math.sin(a.t*34)*0.22; g.hr = -Math.sin(a.t*34 + 0.8)*0.35;
         S.clean = 100;
-        if (a.t > 4.6) { action = null; bubbles.length = 0; S.mood = clamp(S.mood+4,0,100); say('さっぱりした！'); float('✨', headPos()); gain(8); }
+        if (a.t > 4.6) { action = null; bubbles.length = 0; S.mood = clamp(S.mood+4,0,100); say('さっぱりした！'); float('✨', headPos()); earn(8); track('bath'); gain(8); }
       }
     } else if (a.type === 'trick') {
       const t = a.trick, k = a.t / t.dur;
@@ -171,7 +197,10 @@ function update(dt) {
         if (k < 0.25) { g.y = 0.50; g.fl = g.fr = -0.5; g.rl = g.rr = 0.5; }
         else if (k < 0.8) { const j = (k-0.25)/0.55; g.jump = Math.sin(j*Math.PI)*0.65; g.fl = g.fr = -1.0; g.rl = g.rr = 0.9; g.pitch = lerp(-0.35,0.3,j); }
       }
-      if (k >= 1) { action = null; S.mood = clamp(S.mood+5,0,100); S.energy = clamp(S.energy-6,0,100); float('⭐', headPos()); bark(1); gain(6); }
+      if (t.id === 'down') { turn(camAng + 0.3, dt*5); Object.assign(g, { y: 0.28, fl: -1.42, fr: -1.42, rl: -1.4, rr: -1.4, hp: -0.1 }); }
+      if (t.id === 'roll') { turn(camAng + 0.2, dt*5); Object.assign(g, { y: 0.34, fl: -1.0, fr: -1.2, rl: -1.1, rr: -0.9 }); g.roll = k < 0.15 ? 0 : smooth(0.15,0.85,k)*Math.PI*2; if (k > 0.97) pose.roll = 0, g.roll = 0; }
+      if (t.id === 'dance') { turn(camAng + Math.sin(a.t*3)*0.6, dt*8); Object.assign(g, { y: 0.61, pitch: -0.6, rl: 0.8 + Math.sin(a.t*10)*0.25, rr: 0.8 - Math.sin(a.t*10)*0.25, fl: -0.5 + Math.sin(a.t*10)*0.45, fr: -0.5 - Math.sin(a.t*10)*0.45, hp: 0.7, hr: Math.sin(a.t*5)*0.25, jump: Math.abs(Math.sin(a.t*5))*0.06 }); if (Math.floor(a.t*2) !== Math.floor((a.t-dt)*2)) float('🎵', headPos()); }
+      if (k >= 1) { if (t.id === 'roll') pose.roll = 0; earn(4); track('trick'); action = null; S.mood = clamp(S.mood+5,0,100); S.energy = clamp(S.energy-6,0,100); float('⭐', headPos()); bark(1); gain(6); }
     }
   }
   if (dog.speed > 0) {
@@ -228,36 +257,53 @@ function scene() {
   add(objs.tail, M.chain(body, M.t(0,0.13,-0.47), M.rz(wag), M.ry(wag*0.4)), { fur: true });
   // 首輪
   const collar = M.chain(body, M.t(0,0.245,0.378), M.rx(0.52));
-  add(objs.collar, collar, { gloss: 0.15 });
+  add(objs.collars[S.wear.collar], collar, { gloss: S.wear.collar === 'c_gold' ? 1.3 : 0.15 });
   add(objs.tag, M.chain(collar, M.t(0,-0.034,0.2), M.s(0.025)), { gloss: 0.9 });
 
+  for (const slot of ['hat','face','neck']) for (const o of World.wear[S.wear[slot]] || []) list.push({ ...o, m: M.mul(slot === 'neck' ? body : head, o.m) });
+  if (mode) mode.scene(list);
+  World.scene(list, S.place, time);
+
   const bp = ball.held ? M.point(head, [0,0.015,0.43]).slice(0,3) : ball.p;
-  add(objs.ball, M.chain(M.t(...bp), M.ry(time*(action?.step === 0 ? 8 : 0)), M.rz(0.4), M.s(0.1)), { gloss: 0.35 });
+  if (ball.show) add(objs.balls[S.ball], M.chain(M.t(...bp), M.ry(time*(action?.step === 0 ? 8 : 0)), M.rz(0.4), M.s(0.1)), { gloss: 0.35 });
   const eating = action?.type === 'eat';
   const bx = eating ? Math.sin(0.9)*0.7*size : -0.95, bz = eating ? Math.cos(0.9)*0.7*size : 0.35;
-  add(objs.bowl, M.t(bx,0,bz), { gloss: 0.5, double: true });
+  if (!mode) add(objs.bowl, M.t(bx,0,bz), { gloss: 0.5, double: true });
   const left = eating && action.step === 1 ? 1 - action.t/4.2 : 1;
-  for (let i = 0; i < 16; i++) { const a = i*2.4, r = Math.sqrt(i/16)*0.12;
-    add(objs.kibble, M.chain(M.t(bx+Math.sin(a)*r, 0.045+(0.04-r*0.2)*left, bz+Math.cos(a)*r), M.ry(a), M.s(0.034,0.024*left+0.004,0.03))); }
-  add(objs.cushion, M.t(1.35,0,-0.75));
-  for (const f of objs.flowers) { add(objs.petal[f.c], M.chain(M.t(f.x,f.h,f.z), M.s(0.045,0.016,0.045))); add(objs.center, M.chain(M.t(f.x,f.h+0.017,f.z), M.s(0.016))); }
+  for (let i = 0; i < 16 && !mode; i++) { const a = i*2.4, r = Math.sqrt(i/16)*0.12;
+    add(objs.dish[action?.dish || 'kibble'], M.chain(M.t(bx+Math.sin(a)*r, 0.045+(0.04-r*0.2)*left, bz+Math.cos(a)*r), M.ry(a), M.s(0.034,0.024*left+0.004,0.03))); }
+  if (S.place === 'garden' && !mode) add(objs.cushion, M.t(1.35,0,-0.75));
+  if (S.place === 'garden' || S.place === 'sakura') for (const f of objs.flowers) { add(objs.petal[f.c], M.chain(M.t(f.x,f.h,f.z), M.s(0.045,0.016,0.045))); add(objs.center, M.chain(M.t(f.x,f.h+0.017,f.z), M.s(0.016))); }
   add(objs.ground, M.id(), { ground: true, double: true });
   for (const b of bubbles) add(objs.bubble, M.chain(M.t(...b.p), M.s(b.r)), { alpha: 0.75 });
   return list;
 }
 
+const SKIES = {
+  morning: { sun: [-0.7,0.5,0.5], sunCol: [1.85,1.55,1.30], sky: [0.40,0.52,0.78], fog: [1.12,0.98,0.94], night: 0 },
+  day:     { sun: [-0.45,0.78,0.55], sunCol: [2.0,1.82,1.55], sky: [0.34,0.54,0.86], fog: [1,1,1], night: 0 },
+  evening: { sun: [0.75,0.36,0.45], sunCol: [2.1,1.10,0.56], sky: [0.40,0.30,0.50], fog: [1.18,0.72,0.55], night: 0 },
+  night:   { sun: [-0.45,0.78,0.55], sunCol: [0.55,0.68,1.0], sky: [0.07,0.10,0.22], fog: [0.14,0.18,0.30], night: 0.7 },
+};
+const hourSky = () => { const h = new Date().getHours(); return h >= 5 && h < 10 ? 'morning' : h >= 10 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'evening' : 'night'; };
 function environment() {
-  const n = night;
+  const n = night, p = PLACES[S.place], k = SKIES[S.clock === 'auto' ? hourSky() : S.clock];
+  const times = (a, b) => a.map((v,i) => v*b[i]);
   return {
-    night: n, wet, dirt: clamp((55 - S.clean)/50),
-    sun: norm([-0.45, 0.78, 0.55]),
-    sunCol: mix3([2.0,1.82,1.55], [0.28,0.38,0.62], n),
-    sky: mix3([0.34,0.54,0.86], [0.035,0.05,0.12], n),
-    fog: mix3([0.52,0.66,0.56], [0.035,0.05,0.09], n),
+    place: p, night: Math.max(n, k.night), wet, dirt: clamp((55 - S.clean)/50),
+    sun: norm(k.sun),
+    sunCol: mix3(k.sunCol, [0.28,0.38,0.62], n),
+    sky: mix3(times(k.sky, p.sky), [0.035,0.05,0.12], n),
+    fog: mix3(times(p.fog, k.fog), [0.035,0.05,0.09], n),
   };
 }
 function updateCamera(dt) {
   const k = 1 - Math.exp(-dt*3);
+  if (mode?.cam) {
+    const c = mode.cam; cam.target = mix3(cam.target, c.target, k); cam.focus = [cam.target[0], 0.4, cam.target[2]];
+    cam.eye = mix3(cam.eye, [c.target[0] + Math.sin(c.yaw)*Math.cos(c.pitch)*c.dist, c.target[1] + Math.sin(c.pitch)*c.dist, c.target[2] + Math.cos(c.yaw)*Math.cos(c.pitch)*c.dist], k);
+    return;
+  }
   cam.focus = mix3(cam.focus, [dog.x*0.6, 0.4, dog.z*0.6], k);
   cam.target = [cam.focus[0], 0.62, cam.focus[2]];
   const d = cam.dist;
@@ -268,6 +314,7 @@ function updateCamera(dt) {
 const STATS = [['food','おなか'],['mood','きげん'],['energy','げんき'],['clean','きれい']];
 function ui() {
   $('#name').textContent = S.name;
+  $('#coins').textContent = `🪙 ${Math.floor(S.coins)}`;
   const l = level();
   $('#lv').textContent = `Lv.${l} ${stage()[0]}・${Math.floor((Date.now()-S.born)/864e5)+1}日目`;
   $('#xp').style.width = (S.xp - lvXp(l)) / (lvXp(l+1) - lvXp(l)) * 100 + '%';
@@ -282,13 +329,13 @@ function bind() {
   $('#tricks').innerHTML = TRICKS.map(t => `<button id="t-${t.id}"></button>`).join('');
   for (const t of TRICKS) $('#t-'+t.id).onclick = () => trick(t);
   for (const k in ACTIONS) $('#b-'+k).onclick = () => ACTIONS[k]();
-  $('#mute').onclick = () => { S.mute = !S.mute; save(); ui(); };
+  $('#mute').onclick = () => { S.mute = !S.mute; Sound.bgm(); save(); ui(); };
+  $('#foods').onclick = e => { const b = e.target.closest('[data-food]'); if (b) serve(b.dataset.food); };
+  $('#coins').onclick = () => openMenu('shop');
+  addEventListener('pointerdown', () => Sound.bgm(), { once: true });
+  bindMenu();
   $('#name').onclick = () => { $('#dlg').hidden = false; $('#input').value = S.name; };
   $('#ok').onclick = () => { S.name = $('#input').value.trim().slice(0,10) || S.name; $('#dlg').hidden = true; save(); ui(); };
-  $('#reset').onclick = e => {
-    if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'もう一度押すと消えます'; return; }
-    S = fresh(); save(); location.reload();
-  };
   const c = $('#view'), pts = new Map(); let onDog = false, moved = 0, pinch = 0, stroke = 0;
   const hit = e => [[0,0.65,0,0.42],[0,1.1,0.52,0.38]].some(([x,y,z,r]) => {
     const w = [dog.x + Math.sin(dog.yaw)*z, y*(pose.y/0.62), dog.z + Math.cos(dog.yaw)*z];
@@ -296,35 +343,43 @@ function bind() {
     const edge = M.point(R.vp, [w[0], w[1]+r, w[2]]);
     return Math.hypot(e.clientX-px, e.clientY-py) < Math.abs((edge[1]-q[1])/2*innerHeight);
   });
-  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX,e.clientY]); onDog = hit(e); moved = 0; pinch = 0; };
+  c.onpointerdown = e => { $('#foods').hidden = true; if (mode) { c.setPointerCapture(e.pointerId); mode.point?.(e); mode.tap?.(e); return; } c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX,e.clientY]); onDog = hit(e); moved = 0; pinch = 0; };
   c.onpointermove = e => {
+    if (mode) { if (e.buttons || e.pointerType === 'mouse') mode.point?.(e); return; }
     const p = pts.get(e.pointerId); if (!p) return;
     const dx = e.clientX-p[0], dy = e.clientY-p[1]; pts.set(e.pointerId, [e.clientX,e.clientY]); moved += Math.abs(dx)+Math.abs(dy);
     if (pts.size === 2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]); if (pinch) cam.dist = clamp(cam.dist*pinch/d, 2.2, 5.5); pinch = d; }
     else if (onDog && !S.asleep && !action) { stroke += Math.abs(dx)+Math.abs(dy); petting = 0.7; if (stroke > 120) { stroke = 0; pet(); } }
     else if (!onDog) { cam.yaw -= dx*0.007; cam.pitch = clamp(cam.pitch + dy*0.005, 0.04, 0.9); }
   };
-  c.onpointerup = c.onpointercancel = e => { pts.delete(e.pointerId); if (onDog && moved < 8 && !S.asleep && !action) { petting = 1.6; pet(); bark(1); } };
+  c.onpointerup = c.onpointercancel = e => { pts.delete(e.pointerId); if (onDog && moved < 8 && !S.asleep && !action && !mode) { petting = 1.6; pet(); bark(1); } };
   c.onwheel = e => { cam.dist = clamp(cam.dist + e.deltaY*0.003, 2.2, 5.5); };
 }
 let lastPet = 0;
 function pet() {
   float('❤️', headPos()); S.mood = clamp(S.mood+3, 0, 100);
-  if (time - lastPet > 3) { lastPet = time; gain(2); } else ui();
+  track('pet');
+  if (time - lastPet > 3) { lastPet = time; earn(1); gain(2); } else ui();
 }
 
-function init() {
-  R = new Renderer($('#view'));
-  G = buildDog();
+const applyQuality = () => { const q = S.quality; R.density = q === 'low' ? 0.5 : 1; R.shells = q === 'low' ? 4 : 7; R.dpr = Math.min(devicePixelRatio || 1, q === 'low' ? 1.2 : 2); };
+function loadDog() {
+  if (objs.hair) { for (const [m, h] of objs.hair) { R.free(m); R.free(h); } for (const k of ['eye','nose','lid','shine','tongue','dark']) R.free(objs[k]); }
+  G = buildDog(COATS[S.coat]);
   for (const k in G) if (G[k] && G[k].data) objs[k] = R.mesh(G[k]);
   objs.hair = new Map(Object.keys(G.fur).map(k => [objs[k], R.hairMesh(G.fur[k])]));
+  delete G.fur;
+}
+function init() {
+  R = new Renderer($('#view'));
+  loadDog(); applyQuality(); World.build(R);
   const torus = (R0, r, col) => R.mesh(surface(64, 16, (u,v) => { const a = u*6.2832, b = -v*6.2832, n = [Math.cos(b)*Math.sin(a), Math.sin(b), Math.cos(b)*Math.cos(a)];
     return { p: [R0*Math.sin(a)+r*n[0], r*n[1], R0*Math.cos(a)+r*n[2]], n, c: col }; }));
-  objs.collar = torus(0.19, 0.017, [0.50,0.09,0.09]);
+  objs.collars = Object.fromEntries(Object.entries(WEAR).filter(([,w]) => w.slot === 'collar').map(([k,w]) => [k, torus(0.19, 0.017, w.color)]));
   objs.tag = R.mesh(sphere([0.95,0.74,0.22]));
-  objs.ball = R.mesh(sphere(p => Math.abs(p[1]) < 0.2 ? [0.97,0.95,0.9] : [0.12,0.45,0.82], 64));
+  objs.balls = Object.fromEntries(Object.entries(BALLS).map(([k,b]) => [k, R.mesh(sphere(p => Math.abs(p[1]) < 0.2 ? b.b : b.a, 64))]));
   objs.bowl = R.mesh(lathe([[0,0.025],[0.13,0.028],[0.16,0.05],[0.185,0.105],[0.198,0.118],[0.212,0.11],[0.24,0.02],[0.235,0.002]].reverse(), [0.80,0.24,0.2]));
-  objs.kibble = R.mesh(sphere([0.50,0.29,0.13], 12));
+  objs.dish = Object.fromEntries(Object.entries(FOODS).map(([k,f]) => [k, R.mesh(sphere(f.color, 12))]));
   const cush = []; for (let i = 0; i <= 20; i++) { const a = -Math.PI/2 + i/20*Math.PI; cush.push([0.42 + Math.cos(a)*0.11, 0.11 + Math.sin(a)*0.11]); }
   cush.push([0.30,0.12],[0.15,0.10],[0.001,0.095]); cush.unshift([0.001,0]);
   objs.cushion = R.mesh(lathe(cush, [0.42,0.55,0.74]));
@@ -334,14 +389,14 @@ function init() {
   objs.ground = R.mesh(surface(64, 8, (u,v) => { const a = u*6.2832, r = v*40; return { p: [Math.sin(a)*r, -0.004, Math.cos(a)*r], n: [0,1,0], c: [0.2,0.4,0.1] }; }));
   objs.bubble = R.mesh(sphere([1,1,1], 20));
   bind(); ui();
-  $('#loading').remove();
+  $('#loading').hidden = true;
   let prev = performance.now(), tick = 0, slow = 0, frames = 0;
   const loop = now => {
     const raw = (now-prev)/1000, dt = Math.min(0.05, raw); prev = now;
     update(dt); updateCamera(dt); R.render(scene(), cam, environment(), time);
-    if ((tick += dt) > 0.5) { tick = 0; ui(); save(); }
+    if ((tick += dt) > 0.5) { tick = 0; daily(); ui(); save(); }
     // 重い端末では毛の層を減らす
-    if (frames++ > 30 && raw < 0.5) { slow = lerp(slow, raw, 0.03); if (slow > 0.034 && R.density > 0.45) { R.density -= 0.15; R.dpr = Math.max(1, R.dpr - 0.3); R.shells = Math.max(4, R.shells - 1); slow = 0; frames = 0; } }
+    if (S.quality === 'auto' && frames++ > 30 && raw < 0.5) { slow = lerp(slow, raw, 0.03); if (slow > 0.034 && R.density > 0.45) { R.density -= 0.15; R.dpr = Math.max(1, R.dpr - 0.3); R.shells = Math.max(4, R.shells - 1); slow = 0; frames = 0; } }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

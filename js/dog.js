@@ -1,6 +1,6 @@
 // 柴犬のモデル定義
-function buildDog() {
-  const TAN = [0.70,0.46,0.28], DARK = [0.45,0.28,0.17], CREAM = [0.93,0.89,0.82], PINK = [0.84,0.55,0.50];
+function buildDog(coat = COATS.red) {
+  const TAN = coat.tan, DARK = coat.dark, CREAM = coat.cream, PINK = [0.84,0.55,0.50];
   const E = SDF.ellipsoid, C = SDF.cone;
 
   const body = SDF.union([
@@ -34,7 +34,8 @@ function buildDog() {
     const rim = smooth(1.35,0.85, Math.hypot((ax-0.108)/0.034, (q[1]-0.178)/0.025)) * smooth(0.2,0.26,q[2]);
     const bridge = smooth(0.07,0.02,ax) * smooth(0.11,0.17,p[1]) * smooth(0.27,0.34,p[2]);
     const c = mix3(mix3(TAN, DARK, Math.max(crown*0.55, bridge*0.45)), CREAM, w);
-    return { c: mix3(c, [0.30,0.17,0.09], rim*0.85), fur: lerp(lerp(0.027, 0.0085, Math.max(nearFace, snout)), 0.004, rim) };
+    const spot = coat.brow ? Math.max(brow, smooth(1.5,0.8, Math.hypot((ax-0.165)/0.06, (p[1]-0.12)/0.05))*0.8) : 0;
+    return { c: mix3(mix3(c, coat.brow || c, spot*(1-w*0.3)), mix3(coat.tan, [0.12,0.07,0.04], 0.65), rim*0.85), fur: lerp(lerp(0.027, 0.0085, Math.max(nearFace, snout)), 0.004, rim) };
   };
 
   const ear = s => {

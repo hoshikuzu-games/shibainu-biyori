@@ -28,7 +28,7 @@ float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
 const FS = `#version 300 es
 ${COMMON}
 in vec3 vW, vN, vO; in vec4 vC, vS; in float vH;
-uniform float uGloss, uDirt, uWet, uGround, uAlpha; out vec4 o;
+uniform float uGloss, uDirt, uWet, uGround, uAlpha; uniform vec3 uG1, uG2; out vec4 o;
 void main(){
   vec3 N=normalize(vN), V=normalize(uEye-vW);
   vec3 col=pow(vC.rgb,vec3(2.2)); float a=uAlpha;
@@ -43,9 +43,9 @@ void main(){
   }
   if(uGround>0.){
     float n=noise(vW*2.2)*0.6+noise(vW*9.)*0.4;
-    col=mix(vec3(0.045,0.11,0.018),vec3(0.14,0.25,0.045),n);
+    col=mix(uG1,uG2,n);
     float path=smoothstep(2.0,1.0,length(vW.xz)+noise(vW*3.)*0.5);
-    col=mix(col,vec3(0.19,0.27,0.065),path*0.5);
+    col=mix(col,uG2*1.2,path*0.5);
   }
   float dirt=uDirt*smoothstep(0.52,0.72,noise(vO*9.+3.));
   col=mix(col,vec3(0.07,0.045,0.025),dirt*0.8);
@@ -120,18 +120,18 @@ void main(){
 }`;
 const GRASS_VS = `#version 300 es
 layout(location=0) in vec2 aB; layout(location=1) in vec4 aI; layout(location=2) in vec2 aR;
-uniform mat4 uVP, uL; uniform float uTime; out vec3 vW; out vec4 vS; out float vT, vR;
+uniform mat4 uVP, uL; uniform float uTime, uH; out vec3 vW; out vec4 vS; out float vT, vR;
 void main(){
-  float t=aB.y, h=aI.w; float c=cos(aR.x), s=sin(aR.x);
+  float t=aB.y, h=aI.w*uH; float c=cos(aR.x), s=sin(aR.x);
   float bend=(0.35+0.4*aR.y)*t*t + sin(uTime*1.6+aI.x*2.+aI.z)*0.14*t*t;
   vec3 p=aI.xyz+vec3(c*aB.x*0.0085*(1.-t*t)+(-s)*bend*h, t*h*(1.-0.25*bend), s*aB.x*0.0085*(1.-t*t)+c*bend*h);
   vW=p; vT=t; vR=aR.y; vS=uL*vec4(p,1.); gl_Position=uVP*vec4(p,1.);
 }`;
 const GRASS_FS = `#version 300 es
 ${COMMON}
-in vec3 vW; in vec4 vS; in float vT, vR; out vec4 o;
+in vec3 vW; in vec4 vS; in float vT, vR; uniform vec3 uB1, uB2; out vec4 o;
 void main(){
-  vec3 col=mix(vec3(0.05,0.12,0.015),mix(vec3(0.20,0.38,0.06),vec3(0.38,0.45,0.10),vR),vT);
+  vec3 col=mix(uB1,uB2*(0.8+0.45*vR),vT);
   vec3 c=col*(uSky*0.9+uSunCol*(0.2+0.7*shadow(vS))*(0.5+0.5*vT));
   c=mix(c,uFog,smoothstep(7.,32.,length(vW-uEye))); o=vec4(tone(c),1.);
 }`;
@@ -139,7 +139,7 @@ const SKY_VS = `#version 300 es
 out vec2 v; void main(){ v=vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.-1.; gl_Position=vec4(v,0.9999,1.); }`;
 const SKY_FS = `#version 300 es
 ${COMMON}
-in vec2 v; uniform vec3 uF, uR, uU; uniform float uNight; out vec4 o;
+in vec2 v; uniform vec3 uF, uR, uU; uniform float uNight; uniform vec3 uTree; out vec4 o;
 void main(){
   vec3 d=normalize(uF+uR*v.x+uU*v.y);
   vec3 c=mix(uFog, uSky*1.15, smoothstep(0.0,0.45,d.y));
@@ -147,7 +147,7 @@ void main(){
   c=mix(c,uSunCol*0.45+uSky*0.4,smoothstep(0.52,0.8,cl)*smoothstep(0.03,0.2,d.y));
   for(int i=0;i<2;i++){ float k=float(i);
     float h=0.17-k*0.09+(noise(d*(5.+k*4.)+k*7.)-0.5)*0.16+(noise(d*22.)-0.5)*0.035;
-    vec3 tree=mix(vec3(0.07,0.15,0.07),vec3(0.05,0.12,0.025),k)*(0.7+0.8*noise(d*38.))*(uSky+uSunCol*0.4);
+    vec3 tree=uTree*(1.15-k*0.35)*(0.7+0.8*noise(d*38.))*(uSky+uSunCol*0.4);
     c=mix(c,mix(tree,uFog,0.45-k*0.22),smoothstep(h+0.015,h-0.015,d.y)); }
   c=mix(c,uFog,smoothstep(0.0,-0.09,d.y));
   c+=vec3(0.9)*step(0.9965,h3(floor(d*110.)))*uNight*smoothstep(0.15,0.4,d.y);
@@ -213,6 +213,11 @@ class Renderer {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
     return { vao, n: m.idx.length };
+  }
+  free(m) {
+    const gl = this.gl; gl.bindVertexArray(m.vao);
+    const bufs = [gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING), gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING)];
+    gl.bindVertexArray(null); gl.deleteVertexArray(m.vao); bufs.forEach(b => gl.deleteBuffer(b));
   }
   hairMesh(m) {
     const gl = this.gl, vao = gl.createVertexArray();
@@ -295,6 +300,8 @@ class Renderer {
       for (const [n, v] of [['uEye',cam.eye],['uSun',env.sun],['uSunCol',env.sunCol],['uSky',env.sky],['uFog',env.fog]])
         if (u[n]) gl.uniform3fv(u[n], v);
       if (u.uMap) gl.uniform1i(u.uMap, 0);
+      for (const [n, k] of [['uG1','g1'],['uG2','g2'],['uB1','b1'],['uB2','b2'],['uTree','tree']]) if (u[n]) gl.uniform3fv(u[n], env.place[k]);
+      if (u.uH) gl.uniform1f(u.uH, env.place.h);
     };
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
     // 影
@@ -308,7 +315,7 @@ class Renderer {
     common(this.main);
     for (const o of list) if (o.alpha === undefined) { if (o.double) gl.disable(gl.CULL_FACE); draw(this.main, o, 0); gl.enable(gl.CULL_FACE); }
     common(this.grassP); gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.grass);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, this.grassCount);
+    if (env.place.h > 0) gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, Math.floor(this.grassCount*this.density));
     common(this.sky);
     const f = norm(sub(cam.target, cam.eye)), r = norm(cross(f,[0,1,0])), u = cross(r,f), t = Math.tan(fov/2);
     gl.uniform3fv(this.sky.u.uF, f); gl.uniform3fv(this.sky.u.uR, r.map(v => v*t*asp)); gl.uniform3fv(this.sky.u.uU, u.map(v => v*t));
