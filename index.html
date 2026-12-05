@@ -9,13 +9,15 @@
 <body>
 <canvas id="view"></canvas>
 <header class="card">
-  <div class="row"><button id="name"></button><span id="lv"></span><button id="mute" aria-label="音"></button></div>
+  <div class="row"><button id="name"></button><span id="lv"></span><button id="coins"></button><button id="mute" aria-label="音"></button></div>
   <div class="bar xp"><i id="xp"></i></div>
   <div id="stats"></div>
 </header>
 <div id="msg" class="card"></div>
 <div id="fx"></div>
 <footer>
+  <div id="foods" class="card" hidden></div>
+  <div id="tabs" class="card"></div>
   <div id="tricks" class="card" style="padding:4px"></div>
   <nav class="card">
     <button id="b-eat"><b>🍖</b><span>ごはん</span></button>
@@ -24,13 +26,21 @@
     <button id="b-sleep"><b>🌙</b><span>ねる</span></button>
   </nav>
 </footer>
-<div id="dlg" hidden><div class="card"><label for="input">なまえ</label><input id="input" maxlength="10"><button id="ok">決定</button><button id="reset">最初からやり直す</button></div></div>
+<div id="dlg" hidden><div class="card"><label for="input">なまえ</label><input id="input" maxlength="10"><button id="ok">決定</button></div></div>
+<div id="toast" class="card"></div>
+<div id="hud" class="card" hidden><span id="hudtext"></span><button id="quit">やめる</button></div>
+<div id="sheet" hidden><div class="card"><div class="row head"><h2 id="title"></h2><span id="wallet"></span><button id="close" aria-label="閉じる">✕</button></div><div id="page"></div></div></div>
+<div id="photo" hidden><img alt="撮った写真"><p>長押しで端末に保存できます</p><button class="card">閉じる</button></div>
 <div id="loading">子犬を呼んでいます…</div>
+<script src="js/data.js"></script>
 <script src="js/math.js"></script>
 <script src="js/mesh.js"></script>
 <script src="js/fur.js"></script>
 <script src="js/dog.js"></script>
 <script src="js/renderer.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
 <script src="js/game.js"></script>
+<script src="js/extras.js"></script>
 </body>
 </html>
