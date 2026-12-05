@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>しばいぬ日和</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<header class="card">
+  <div class="row"><button id="name"></button><span id="lv"></span><button id="mute" aria-label="音"></button></div>
+  <div class="bar xp"><i id="xp"></i></div>
+  <div id="stats"></div>
+</header>
+<div id="msg" class="card"></div>
+<div id="fx"></div>
+<footer>
+  <div id="tricks" class="card" style="padding:4px"></div>
+  <nav class="card">
+    <button id="b-eat"><b>🍖</b><span>ごはん</span></button>
+    <button id="b-play"><b>🎾</b><span>あそぶ</span></button>
+    <button id="b-bath"><b>🛁</b><span>おふろ</span></button>
+    <button id="b-sleep"><b>🌙</b><span>ねる</span></button>
+  </nav>
+</footer>
+<div id="dlg" hidden><div class="card"><label for="input">なまえ</label><input id="input" maxlength="10"><button id="ok">決定</button><button id="reset">最初からやり直す</button></div></div>
+<div id="loading">子犬を呼んでいます…</div>
+<script src="js/math.js"></script>
+<script src="js/mesh.js"></script>
+<script src="js/dog.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
